@@ -1,12 +1,14 @@
 package com.example.data.model
 
 import androidx.annotation.Keep
+import androidx.compose.runtime.Immutable
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class LockInChallenge(
     @DocumentId val id: String = "",
@@ -23,6 +25,7 @@ data class LockInChallenge(
 )
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class StudySubject(
     @DocumentId val id: String = "",
@@ -33,6 +36,7 @@ data class StudySubject(
 )
 
 @Keep
+@Immutable
 @IgnoreExtraProperties
 data class StudyLog(
     @DocumentId val id: String = "",
@@ -58,6 +62,7 @@ enum class ChallengeOutcome {
     FAILED
 }
 
+@Immutable
 data class DayBoxData(
     val dayNumber: Int,
     val epochDay: Long,
@@ -72,6 +77,7 @@ data class DayBoxData(
     val goalMet: Boolean
 )
 
+@Immutable
 data class SubjectTotal(
     val subjectId: String,
     val subjectName: String,
@@ -79,6 +85,7 @@ data class SubjectTotal(
     val percentage: Float
 )
 
+@Immutable
 data class WeeklySummaryData(
     val days: List<DayBoxData>,
     val totalHours: Double,
@@ -87,6 +94,7 @@ data class WeeklySummaryData(
     val bestDay: DayBoxData?
 )
 
+@Immutable
 data class LockInAnalytics(
     val challenge: LockInChallenge,
     val dayBoxes: List<DayBoxData>,
@@ -99,6 +107,8 @@ data class LockInAnalytics(
     val elapsedDaysCount: Int,
     val currentDayIndex: Int,
     val weeklySummary: WeeklySummaryData,
+    val allRecentDays: List<DayBoxData>,
+    val allTimeTotalHours: Double,
     val subjectTotals: List<SubjectTotal>,
     val challengeOutcome: ChallengeOutcome,
     val recentLogs: List<StudyLog>

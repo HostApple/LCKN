@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +40,7 @@ import com.example.data.model.ChallengeOutcome
 import com.example.data.model.LockInAnalytics
 import com.example.ui.theme.CardDark
 import com.example.ui.theme.Fill2
+import com.example.ui.theme.LockInIcons
 import com.example.ui.theme.MutedGray
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.VoidBlack
@@ -87,7 +87,7 @@ fun VerdictDialog(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
-                imageVector = if (isSuccess) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                imageVector = if (isSuccess) Icons.Rounded.CheckCircle else LockInIcons.WarningAmber,
                 contentDescription = null,
                 tint = PureWhite,
                 modifier = Modifier.size(38.dp)

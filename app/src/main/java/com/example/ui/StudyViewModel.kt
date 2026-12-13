@@ -3,6 +3,7 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.Immutable
 import com.example.data.firestore.StudyRepository
 import com.example.data.model.LockInAnalytics
 import com.example.data.model.LockInChallenge
@@ -11,16 +12,19 @@ import com.example.data.model.UiState
 import com.example.util.DateEpochUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+@Immutable
 data class DashboardPayload(
     val analytics: LockInAnalytics,
     val subjects: List<StudySubject>
@@ -60,19 +64,22 @@ class StudyViewModel(
             todayEpochDay = DateEpochUtils.todayEpochDay()
         )
         UiState.Success(DashboardPayload(analytics = analytics, subjects = subjects)) as UiState<DashboardPayload>
-    }.catch { error ->
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val rootError = firestoreError ?: error
-        Log.w(TAG, "Error observing study data", rootError)
-        emit(UiState.Error(rootError.localizedMessage ?: "Failed to sync data"))
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = UiState.Loading
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Error observing study data", rootError)
+            emit(UiState.Error(rootError.localizedMessage ?: "Failed to sync data"))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
 
     init {
         viewModelScope.launch {
@@ -259,6 +266,6 @@ class StudyViewModel(
 
     private companion object {
         const val TAG = "StudyVM"
-        const val STOP_TIMEOUT_MILLIS = 5000L
+        const val STOP_TIMEOUT_MILLIS = 3000L
     }
 }

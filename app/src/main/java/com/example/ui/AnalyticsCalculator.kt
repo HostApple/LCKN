@@ -79,16 +79,11 @@ object AnalyticsCalculator {
         val currentStreak = computeCurrentStreak(allHoursByDay, goal, todayEpochDay)
         val longestStreak = computeLongestStreak(dayBoxes, allHoursByDay, goal)
 
-        // Weekly progress summary (rolling last 7 days ending today)
+        // Weekly progress summary (rolling last 7 days ending today) - O(1) lookup via allHoursByDay
         val weekStart = todayEpochDay - 6L
         val weekDays = (0..6).map { idx ->
             val epoch = weekStart + idx
             val total = allHoursByDay[epoch] ?: 0.0
-            val dayLogs = logs.filter { it.epochDay == epoch }
-            val breakdown = mutableMapOf<String, Double>()
-            for (l in dayLogs) {
-                breakdown[l.subjectName] = (breakdown[l.subjectName] ?: 0.0) + l.hours
-            }
             DayBoxData(
                 dayNumber = idx + 1,
                 epochDay = epoch,
@@ -97,7 +92,7 @@ object AnalyticsCalculator {
                 totalHours = total,
                 goalHours = goal,
                 intensityLevel = computeIntensity(total, goal),
-                subjectBreakdown = breakdown,
+                subjectBreakdown = emptyMap(),
                 isToday = epoch == todayEpochDay,
                 isFuture = false,
                 goalMet = total >= goal
@@ -111,6 +106,32 @@ object AnalyticsCalculator {
             goalHitDays = weekDays.count { it.goalMet },
             bestDay = weekDays.filter { it.totalHours > 0.0 }.maxByOrNull { it.totalHours }
         )
+
+        val allTimeTotalHours = allHoursByDay.values.sum()
+        val allRecentDays = if (allHoursByDay.isEmpty()) {
+            weekDays
+        } else {
+            val minLoggedEpoch = allHoursByDay.keys.minOrNull() ?: todayEpochDay
+            val minDay = maxOf(minLoggedEpoch, todayEpochDay - 29L).coerceAtMost(todayEpochDay)
+            val spanCount = (todayEpochDay - minDay + 1L).toInt().coerceIn(1, 30)
+            (0 until spanCount).map { idx ->
+                val epoch = minDay + idx
+                val total = allHoursByDay[epoch] ?: 0.0
+                DayBoxData(
+                    dayNumber = idx + 1,
+                    epochDay = epoch,
+                    dateLabel = DateEpochUtils.formatShortDate(epoch),
+                    shortDayLabel = DateEpochUtils.formatShortDayOfWeek(epoch),
+                    totalHours = total,
+                    goalHours = goal,
+                    intensityLevel = computeIntensity(total, goal),
+                    subjectBreakdown = emptyMap(),
+                    isToday = epoch == todayEpochDay,
+                    isFuture = false,
+                    goalMet = total >= goal
+                )
+            }
+        }
 
         val subjectTotals = if (totalHoursLogged > 0.0) {
             subjectHoursMap.entries
@@ -138,10 +159,11 @@ object AnalyticsCalculator {
             else -> ChallengeOutcome.IN_PROGRESS
         }
 
+        // Keep only the top 15 recent logs in UI state (GraphScreen renders up to 12)
         val sortedRecentLogs = logs.sortedWith(
             compareByDescending<StudyLog> { it.epochDay }
                 .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
-        )
+        ).take(15)
 
         return LockInAnalytics(
             challenge = challenge,
@@ -155,6 +177,8 @@ object AnalyticsCalculator {
             elapsedDaysCount = elapsedDaysCount,
             currentDayIndex = currentDayIndex,
             weeklySummary = weeklySummary,
+            allRecentDays = allRecentDays,
+            allTimeTotalHours = allTimeTotalHours,
             subjectTotals = subjectTotals,
             challengeOutcome = challengeOutcome,
             recentLogs = sortedRecentLogs

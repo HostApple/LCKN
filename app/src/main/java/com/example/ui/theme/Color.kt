@@ -31,3 +31,8 @@ val HeatmapLevel1 = Color(0x33FFFFFF)
 val HeatmapLevel2 = Color(0x66FFFFFF)
 val HeatmapLevel3 = Color(0xB3FFFFFF)
 val HeatmapLevel4 = PureWhite
+
+// Graph green accent
+val GraphGreen = Color(0xFF34D17A)
+val GraphGreenText = Color(0xFF3CE085)
+val GraphGreenSoft = Color(0x2434D17A)

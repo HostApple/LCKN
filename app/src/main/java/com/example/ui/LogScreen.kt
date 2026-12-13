@@ -2,7 +2,6 @@ package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -35,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,6 +80,7 @@ import com.example.ui.theme.CardDark
 import com.example.ui.theme.Fill1
 import com.example.ui.theme.Fill2
 import com.example.ui.theme.Fill3
+import com.example.ui.theme.LockInIcons
 import com.example.ui.theme.MutedGray
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SurfaceDark
@@ -127,7 +127,7 @@ fun LogScreen(
         label = "submit_scale"
     )
 
-    val barContainerColor by animateColorAsState(
+    val barContainerColor = animateColorAsState(
         targetValue = if (isFocused || isReady) SurfaceDark else CardDark,
         animationSpec = tween(durationMillis = 220),
         label = "bar_bg"
@@ -152,13 +152,7 @@ fun LogScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
-                .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = 0.85f,
-                        stiffness = 320f
-                    )
-                ),
+                .widthIn(max = 460.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -168,7 +162,7 @@ fun LogScreen(
                     .fillMaxWidth()
                     .heightIn(min = 68.dp)
                     .clip(MaterialTheme.shapes.large)
-                    .background(barContainerColor)
+                    .drawBehind { drawRect(barContainerColor.value) }
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -352,7 +346,7 @@ fun LogScreen(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.ArrowUpward,
+                        imageVector = LockInIcons.ArrowUpward,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

@@ -12,6 +12,8 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +28,7 @@ class StudyRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
+        lowMemoryFirestore(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
     )
@@ -35,6 +37,23 @@ class StudyRepository(
         const val ACTIVE_CHALLENGE_ID = "active"
         const val GENERAL_SUBJECT_ID = "general"
         const val GENERAL_SUBJECT_NAME = "General"
+        private const val LOW_RAM_CACHE_BYTES = 4L * 1024L * 1024L
+
+        fun lowMemoryFirestore(databaseId: String): FirebaseFirestore {
+            val instance = FirebaseFirestore.getInstance(databaseId)
+            try {
+                instance.firestoreSettings = firestoreSettings {
+                    setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(LOW_RAM_CACHE_BYTES)
+                            .build()
+                    )
+                }
+            } catch (_: IllegalStateException) {
+                // Firestore settings already applied for this instance
+            }
+            return instance
+        }
     }
 
     private fun requireUserId(): String {
@@ -50,10 +69,12 @@ class StudyRepository(
             db.collection("users").document(uid).collection("challenges")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        LockInChallenge::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    val docs = snapshot.documents
+                    ArrayList<LockInChallenge>(docs.size).apply {
+                        for (i in docs.indices) {
+                            add(docs[i].toLockInChallenge())
+                        }
+                    }
                 }
                 .catch { error ->
                     handleFlowError(error, OperationType.LIST, path, uid)
@@ -69,10 +90,13 @@ class StudyRepository(
             db.collection("users").document(uid).collection("subjects")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        StudySubject::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedBy { it.name.uppercase() }
+                    val docs = snapshot.documents
+                    ArrayList<StudySubject>(docs.size).apply {
+                        for (i in docs.indices) {
+                            add(docs[i].toStudySubject())
+                        }
+                        sortBy { it.name.uppercase() }
+                    }
                 }
                 .catch { error ->
                     handleFlowError(error, OperationType.LIST, path, uid)
@@ -88,16 +112,52 @@ class StudyRepository(
             db.collection("users").document(uid).collection("studyLogs")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        StudyLog::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    val docs = snapshot.documents
+                    ArrayList<StudyLog>(docs.size).apply {
+                        for (i in docs.indices) {
+                            add(docs[i].toStudyLog())
+                        }
+                    }
                 }
                 .catch { error ->
                     handleFlowError(error, OperationType.LIST, path, uid)
                 }
         )
     }
+
+    private fun DocumentSnapshot.toLockInChallenge() = LockInChallenge(
+        id = id,
+        userId = getString("userId").orEmpty(),
+        durationDays = getLong("durationDays") ?: 16L,
+        dailyGoalHours = getDouble("dailyGoalHours") ?: 7.0,
+        startEpochDay = getLong("startEpochDay") ?: 0L,
+        verdictDismissed = getBoolean("verdictDismissed") ?: false,
+        reminderEnabled = getBoolean("reminderEnabled") ?: false,
+        reminderHour = getLong("reminderHour") ?: 20L,
+        reminderMinute = getLong("reminderMinute") ?: 0L,
+        createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+        updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    )
+
+    private fun DocumentSnapshot.toStudySubject() = StudySubject(
+        id = id,
+        userId = getString("userId").orEmpty(),
+        name = getString("name").orEmpty(),
+        createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+        updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    )
+
+    private fun DocumentSnapshot.toStudyLog() = StudyLog(
+        id = id,
+        userId = getString("userId").orEmpty(),
+        challengeId = getString("challengeId").orEmpty(),
+        subjectId = getString("subjectId").orEmpty(),
+        subjectName = getString("subjectName").orEmpty(),
+        epochDay = getLong("epochDay") ?: 0L,
+        hours = getDouble("hours") ?: 0.0,
+        createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+        updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    )
 
     private fun handleFlowError(
         error: Throwable,

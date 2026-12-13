@@ -49,13 +49,13 @@ fun SplashScreen(
     )
     val contentAlpha by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "splash_alpha"
     )
 
     LaunchedEffect(Unit) {
         appeared = true
-        delay(1400L)
+        delay(900L)
         onFinished()
     }
 

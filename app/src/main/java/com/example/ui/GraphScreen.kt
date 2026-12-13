@@ -1,28 +1,16 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,29 +24,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.DayBoxData
 import com.example.data.model.LockInAnalytics
 import com.example.data.model.StudyLog
 import com.example.ui.components.StatCard
@@ -71,16 +60,21 @@ import com.example.ui.theme.HeatmapLevel1
 import com.example.ui.theme.HeatmapLevel2
 import com.example.ui.theme.HeatmapLevel3
 import com.example.ui.theme.HeatmapLevel4
+import com.example.ui.theme.LockInIcons
 import com.example.ui.theme.MutedGray
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SoftWhite
 import com.example.ui.theme.VoidBlack
 import com.example.util.DateEpochUtils
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+private val TodayBoxBorderColor = Color(0x66FFFFFF)
+private val BoxDayNumLight = Color(0xB8FFFFFF)
+private val BoxDayNumDark = Color(0xB8000000)
+private val CardTopShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+private val CardBottomShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+private val HeatmapBoxShape = RoundedCornerShape(12.dp)
 
 @Composable
 fun GraphScreen(
@@ -99,10 +93,27 @@ fun GraphScreen(
         )
     }
 
+    val density = LocalDensity.current
+    val wideThresholdPx = remember(density) { with(density) { 480.dp.roundToPx() } }
+    var isWideGrid by remember { mutableStateOf(false) }
+
+    val boxes = analytics.dayBoxes
+    val columns = when {
+        boxes.size <= 7 -> boxes.size.coerceAtLeast(1)
+        isWideGrid -> 8
+        else -> 4
+    }
+    val boxRows = remember(boxes, columns) { boxes.chunked(columns) }
+    val hardestEpoch = analytics.hardestDay?.epochDay
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VoidBlack),
+            .background(VoidBlack)
+            .onSizeChanged {
+                val wide = it.width > wideThresholdPx
+                if (isWideGrid != wide) isWideGrid = wide
+            },
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -110,63 +121,78 @@ fun GraphScreen(
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
                 .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 112.dp)
         ) {
-            item {
-                StaggeredEntrance(index = 0) {
-                    CompactStatsRow(analytics = analytics)
-                }
+            item(key = "stats_row") {
+                CompactStatsRow(
+                    analytics = analytics,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
             }
 
-            item {
-                StaggeredEntrance(index = 1) {
-                    StatCard(analytics = analytics)
-                }
+            item(key = "stat_card") {
+                StatCard(
+                    analytics = analytics,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
             }
 
-            item {
-                StaggeredEntrance(index = 2) {
-                    LockInBoxesCard(
+            item(key = "lockin_boxes_header") {
+                LockInBoxesHeader(analytics = analytics)
+            }
+
+            items(boxRows, key = { row -> "box_row_${row.first().dayNumber}" }) { rowItems ->
+                LockInBoxesRow(
+                    rowItems = rowItems,
+                    columns = columns,
+                    selectedIndex = selectedDayIndex,
+                    hardestEpoch = hardestEpoch,
+                    onSelectDay = { selectedDayIndex = it }
+                )
+            }
+
+            item(key = "lockin_boxes_footer") {
+                LockInBoxesFooter(
+                    inspected = boxes.getOrNull(selectedDayIndex),
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
+            }
+
+            item(key = "weekly_summary") {
+                WeeklySummaryCard(
+                    analytics = analytics,
+                    modifier = Modifier.padding(bottom = 14.dp)
+                )
+            }
+
+            if (analytics.subjectTotals.isNotEmpty()) {
+                item(key = "subject_breakdown") {
+                    SubjectBreakdownCard(
                         analytics = analytics,
-                        selectedIndex = selectedDayIndex,
-                        onSelectDay = { selectedDayIndex = it }
+                        modifier = Modifier.padding(bottom = 14.dp)
                     )
                 }
             }
 
-            item {
-                StaggeredEntrance(index = 3) {
-                    WeeklySummaryCard(analytics = analytics)
-                }
-            }
-
-            if (analytics.subjectTotals.isNotEmpty()) {
-                item {
-                    StaggeredEntrance(index = 4) {
-                        SubjectBreakdownCard(analytics = analytics)
-                    }
-                }
-            }
-
             if (analytics.recentLogs.isNotEmpty()) {
-                item {
+                item(key = "recent_header") {
                     Text(
                         text = "Recent",
                         style = MaterialTheme.typography.titleMedium,
                         color = MutedGray,
-                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp, bottom = 10.dp)
                     )
                 }
                 items(analytics.recentLogs.take(12), key = { it.id }) { log ->
                     LogEntryRow(
                         log = log,
-                        onDelete = { onDeleteLog(log.id) }
+                        onDelete = { onDeleteLog(log.id) },
+                        modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
             }
 
-            item {
+            item(key = "bottom_spacer") {
                 Spacer(modifier = Modifier.navigationBarsPadding())
             }
         }
@@ -174,74 +200,29 @@ fun GraphScreen(
 }
 
 @Composable
-private fun StaggeredEntrance(
-    index: Int,
-    content: @Composable () -> Unit
+private fun CompactStatsRow(
+    analytics: LockInAnalytics,
+    modifier: Modifier = Modifier
 ) {
-    val alpha = remember { Animatable(0f) }
-    val offsetY = remember { Animatable(18f) }
-
-    LaunchedEffect(Unit) {
-        delay(index * 45L)
-        launch {
-            alpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
-        }
-        launch {
-            offsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.85f,
-                    stiffness = 320f
-                )
-            )
-        }
-    }
-
-    Box(
-        modifier = Modifier.graphicsLayer {
-            this.alpha = alpha.value
-            this.translationY = offsetY.value
-        }
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun CompactStatsRow(analytics: LockInAnalytics) {
-    val animatedStreak by animateFloatAsState(
-        targetValue = analytics.currentStreak.toFloat(),
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
-        label = "streak_num"
-    )
-    val animatedTotal by animateFloatAsState(
-        targetValue = analytics.totalHoursLogged.toFloat(),
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 240f),
-        label = "total_num"
-    )
-
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         StatPill(
-            icon = Icons.Rounded.LocalFireDepartment,
-            value = "${animatedStreak.roundToInt()}d",
+            icon = LockInIcons.LocalFireDepartment,
+            value = "${analytics.currentStreak}d",
             label = "Streak",
             modifier = Modifier.weight(1f)
         )
         StatPill(
-            icon = Icons.Rounded.Flag,
+            icon = LockInIcons.Flag,
             value = "${analytics.currentDayIndex}/${analytics.challenge.durationDays}",
             label = "Day",
             modifier = Modifier.weight(1f)
         )
         StatPill(
-            icon = Icons.Rounded.Schedule,
-            value = "${formatHours(animatedTotal.toDouble())}h",
+            icon = LockInIcons.Schedule,
+            value = "${formatHours(analytics.totalHoursLogged)}h",
             label = "Total",
             modifier = Modifier.weight(1f)
         )
@@ -287,165 +268,41 @@ private fun StatPill(
 }
 
 @Composable
-private fun LockInBoxesCard(
-    analytics: LockInAnalytics,
-    selectedIndex: Int,
-    onSelectDay: (Int) -> Unit
-) {
-    val boxes = analytics.dayBoxes
-    val hardestEpoch = analytics.hardestDay?.epochDay
-
-    Column(
+private fun LockInBoxesHeader(analytics: LockInAnalytics) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
+            .clip(CardTopShape)
             .background(CardDark)
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Lock-In",
-                style = MaterialTheme.typography.titleLarge,
-                color = PureWhite
-            )
-            val hardest = analytics.hardestDay
-            if (hardest != null) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Fill2)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = "Peak day",
-                        tint = PureWhite,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "D${hardest.dayNumber} · ${formatHours(hardest.totalHours)}h",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PureWhite
-                    )
-                }
-            }
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val columns = when {
-                boxes.size <= 7 -> boxes.size.coerceAtLeast(1)
-                maxWidth > 480.dp -> 8
-                else -> 4
-            }
-            val rows = boxes.chunked(columns)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                rows.forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        rowItems.forEach { day ->
-                            val idx = day.dayNumber - 1
-                            val isSelected = idx == selectedIndex
-                            val isHardest = hardestEpoch != null && day.epochDay == hardestEpoch
-                            val fillColor = when (day.intensityLevel) {
-                                0 -> HeatmapLevel0
-                                1 -> HeatmapLevel1
-                                2 -> HeatmapLevel2
-                                3 -> HeatmapLevel3
-                                else -> HeatmapLevel4
-                            }
-                            val textColor = if (day.intensityLevel >= 3) VoidBlack else PureWhite
-                            val scale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.04f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "box_pop"
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .then(
-                                        when {
-                                            isSelected -> Modifier.border(1.5.dp, PureWhite, RoundedCornerShape(12.dp))
-                                            day.isToday -> Modifier.border(1.dp, SoftWhite.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                            else -> Modifier
-                                        }
-                                    )
-                                    .background(fillColor)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) { onSelectDay(idx) }
-                                    .padding(7.dp)
-                                    .testTag("lockin_box_${day.dayNumber}")
-                            ) {
-                                Text(
-                                    text = "${day.dayNumber}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = textColor.copy(alpha = 0.72f),
-                                    modifier = Modifier.align(Alignment.TopStart)
-                                )
-                                if (isHardest) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = "Hardest day",
-                                        tint = textColor,
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .align(Alignment.TopEnd)
-                                    )
-                                }
-                                Text(
-                                    text = if (day.totalHours > 0.0) "${formatHours(day.totalHours)}h" else "–",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = textColor,
-                                    modifier = Modifier.align(Alignment.BottomEnd)
-                                )
-                            }
-                        }
-                        repeat(columns - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        val inspected = boxes.getOrNull(selectedIndex)
-        if (inspected != null) {
-            AnimatedContent(
-                targetState = inspected,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                label = "day_inspector"
-            ) { day ->
-                val subjText = if (day.subjectBreakdown.isEmpty()) {
-                    "No logs"
-                } else {
-                    day.subjectBreakdown.entries.joinToString(" · ") { (name, hrs) ->
-                        "$name ${formatHours(hrs)}h"
-                    }
-                }
+        Text(
+            text = "Lock-In",
+            style = MaterialTheme.typography.titleLarge,
+            color = PureWhite
+        )
+        val hardest = analytics.hardestDay
+        if (hardest != null) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Fill2)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = LockInIcons.Bolt,
+                    contentDescription = "Peak day",
+                    tint = PureWhite,
+                    modifier = Modifier.size(13.dp)
+                )
                 Text(
-                    text = "Day ${day.dayNumber} (${day.dateLabel}) · ${formatHours(day.totalHours)}h · $subjText",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MutedGray
+                    text = "D${hardest.dayNumber} · ${formatHours(hardest.totalHours)}h",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = PureWhite
                 )
             }
         }
@@ -453,35 +310,121 @@ private fun LockInBoxesCard(
 }
 
 @Composable
+private fun LockInBoxesRow(
+    rowItems: List<DayBoxData>,
+    columns: Int,
+    selectedIndex: Int,
+    hardestEpoch: Long?,
+    onSelectDay: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CardDark)
+            .padding(start = 18.dp, end = 18.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        rowItems.forEach { day ->
+            val idx = day.dayNumber - 1
+            val isSelected = idx == selectedIndex
+            val isHardest = hardestEpoch != null && day.epochDay == hardestEpoch
+            val fillColor = when (day.intensityLevel) {
+                0 -> HeatmapLevel0
+                1 -> HeatmapLevel1
+                2 -> HeatmapLevel2
+                3 -> HeatmapLevel3
+                else -> HeatmapLevel4
+            }
+            val textColor = if (day.intensityLevel >= 3) VoidBlack else PureWhite
+            val dayNumColor = if (day.intensityLevel >= 3) BoxDayNumDark else BoxDayNumLight
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(HeatmapBoxShape)
+                    .then(
+                        when {
+                            isSelected -> Modifier.border(1.5.dp, PureWhite, HeatmapBoxShape)
+                            day.isToday -> Modifier.border(1.dp, TodayBoxBorderColor, HeatmapBoxShape)
+                            else -> Modifier
+                        }
+                    )
+                    .background(fillColor)
+                    .clickable { onSelectDay(idx) }
+                    .padding(7.dp)
+                    .testTag("lockin_box_${day.dayNumber}")
+            ) {
+                Text(
+                    text = "${day.dayNumber}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = dayNumColor,
+                    modifier = Modifier.align(Alignment.TopStart)
+                )
+                if (isHardest) {
+                    Icon(
+                        imageVector = LockInIcons.Bolt,
+                        contentDescription = "Hardest day",
+                        tint = textColor,
+                        modifier = Modifier
+                            .size(12.dp)
+                            .align(Alignment.TopEnd)
+                    )
+                }
+                Text(
+                    text = if (day.totalHours > 0.0) "${formatHours(day.totalHours)}h" else "–",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = textColor,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
+        }
+        repeat(columns - rowItems.size) {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun LockInBoxesFooter(
+    inspected: DayBoxData?,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CardBottomShape)
+            .background(CardDark)
+            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 18.dp)
+    ) {
+        if (inspected != null) {
+            val subjText = if (inspected.subjectBreakdown.isEmpty()) {
+                "No logs"
+            } else {
+                inspected.subjectBreakdown.entries.joinToString(" · ") { (name, hrs) ->
+                    "$name ${formatHours(hrs)}h"
+                }
+            }
+            Text(
+                text = "Day ${inspected.dayNumber} (${inspected.dateLabel}) · ${formatHours(inspected.totalHours)}h · $subjText",
+                style = MaterialTheme.typography.bodySmall,
+                color = MutedGray
+            )
+        }
+    }
+}
+
+@Composable
 private fun WeeklySummaryCard(
-    analytics: LockInAnalytics
+    analytics: LockInAnalytics,
+    modifier: Modifier = Modifier
 ) {
     val weekly = analytics.weeklySummary
     val goal = analytics.challenge.dailyGoalHours
     val maxBar = max(goal, weekly.days.maxOfOrNull { it.totalHours } ?: goal).coerceAtLeast(1.0)
 
-    val barRatios = remember(weekly.days.size) {
-        List(weekly.days.size) { Animatable(0.05f) }
-    }
-
-    LaunchedEffect(weekly) {
-        weekly.days.forEachIndexed { idx, day ->
-            val target = (day.totalHours / maxBar).toFloat().coerceIn(0.05f, 1f)
-            launch {
-                delay(idx * 35L)
-                barRatios[idx].animateTo(
-                    targetValue = target,
-                    animationSpec = spring(
-                        dampingRatio = 0.68f,
-                        stiffness = 280f
-                    )
-                )
-            }
-        }
-    }
-
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .background(CardDark)
@@ -515,8 +458,8 @@ private fun WeeklySummaryCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            weekly.days.forEachIndexed { idx, day ->
-                val fillFraction = barRatios.getOrNull(idx)?.value ?: 0.05f
+            weekly.days.forEach { day ->
+                val targetFraction = (day.totalHours / maxBar).toFloat().coerceIn(0f, 1f)
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -527,27 +470,29 @@ private fun WeeklySummaryCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (day.goalMet) PureWhite else MutedGray
                     )
-                    Box(
+                    Canvas(
                         modifier = Modifier
                             .width(16.dp)
                             .weight(1f)
-                            .clip(CircleShape)
-                            .background(HeatmapLevel0),
-                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(fraction = fillFraction)
-                                .clip(CircleShape)
-                                .background(
-                                    when {
-                                        day.totalHours <= 0.0 -> Color.Transparent
-                                        day.goalMet -> PureWhite
-                                        else -> MutedGray
-                                    }
-                                )
+                        val w = size.width
+                        val h = size.height
+                        val corner = CornerRadius(w / 2f, w / 2f)
+                        drawRoundRect(
+                            color = HeatmapLevel0,
+                            topLeft = Offset.Zero,
+                            size = Size(w, h),
+                            cornerRadius = corner
                         )
+                        if (day.totalHours > 0.0) {
+                            val fillH = (h * targetFraction.coerceAtLeast(0.08f)).coerceAtMost(h)
+                            drawRoundRect(
+                                color = if (day.goalMet) PureWhite else MutedGray,
+                                topLeft = Offset(0f, h - fillH),
+                                size = Size(w, fillH),
+                                cornerRadius = corner
+                            )
+                        }
                     }
                     Text(
                         text = day.shortDayLabel.take(1),
@@ -562,10 +507,11 @@ private fun WeeklySummaryCard(
 
 @Composable
 private fun SubjectBreakdownCard(
-    analytics: LockInAnalytics
+    analytics: LockInAnalytics,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
             .background(CardDark)
@@ -578,16 +524,7 @@ private fun SubjectBreakdownCard(
             color = PureWhite
         )
 
-        analytics.subjectTotals.forEachIndexed { idx, item ->
-            val animatedWidth = remember(item.subjectId) { Animatable(0.02f) }
-            LaunchedEffect(item.percentage) {
-                delay(idx * 40L)
-                animatedWidth.animateTo(
-                    targetValue = item.percentage.coerceAtLeast(0.02f),
-                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 260f)
-                )
-            }
-
+        analytics.subjectTotals.forEach { item ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -604,19 +541,25 @@ private fun SubjectBreakdownCard(
                         color = MutedGray
                     )
                 }
-                Box(
+                Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
-                        .clip(CircleShape)
-                        .background(Fill2)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(animatedWidth.value)
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(PureWhite)
+                    val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(
+                        color = Fill2,
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = corner
+                    )
+                    val fillW = (size.width * item.percentage.coerceAtLeast(0.02f))
+                        .coerceAtMost(size.width)
+                    drawRoundRect(
+                        color = PureWhite,
+                        topLeft = Offset.Zero,
+                        size = Size(fillW, size.height),
+                        cornerRadius = corner
                     )
                 }
             }
@@ -627,10 +570,11 @@ private fun SubjectBreakdownCard(
 @Composable
 private fun LogEntryRow(
     log: StudyLog,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(CardDark)

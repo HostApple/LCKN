@@ -3,21 +3,17 @@ package com.example.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -36,10 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,10 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,14 +70,13 @@ import com.example.notifications.ReminderScheduler
 import com.example.ui.components.RubberDock
 import com.example.ui.components.RubberDockItem
 import com.example.ui.theme.CardDark
+import com.example.ui.theme.LockInIcons
 import com.example.ui.theme.MutedGray
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.VoidBlack
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 private enum class LockInTab(val tag: String) {
     LOG("tab_log"),
@@ -109,8 +100,8 @@ fun LockInApp() {
     AnimatedContent(
         targetState = showSplash,
         transitionSpec = {
-            fadeIn(tween(420, easing = FastOutSlowInEasing)) togetherWith
-                fadeOut(tween(380, easing = FastOutSlowInEasing))
+            fadeIn(tween(300, easing = FastOutSlowInEasing)) togetherWith
+                fadeOut(tween(240, easing = FastOutSlowInEasing))
         },
         label = "splash_transition"
     ) { splashActive ->
@@ -146,7 +137,7 @@ private fun AuthenticatedShell(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val db = StudyRepository.lowMemoryFirestore(databaseId)
                 StudyViewModel(StudyRepository(db), currentUserId)
             }
         }
@@ -181,18 +172,25 @@ private fun AuthenticatedShell(
     val configLabel = stringResource(R.string.tab_config)
     val dockItems = remember(logLabel, graphLabel, configLabel) {
         listOf(
-            RubberDockItem(LockInTab.LOG, Icons.Rounded.Schedule, logLabel, LockInTab.LOG.tag),
-            RubberDockItem(LockInTab.GRAPH, Icons.Rounded.Insights, graphLabel, LockInTab.GRAPH.tag),
-            RubberDockItem(LockInTab.CONFIG, Icons.Rounded.Tune, configLabel, LockInTab.CONFIG.tag)
+            RubberDockItem(LockInTab.LOG, LockInIcons.Schedule, logLabel, LockInTab.LOG.tag),
+            RubberDockItem(LockInTab.GRAPH, LockInIcons.Insights, graphLabel, LockInTab.GRAPH.tag),
+            RubberDockItem(LockInTab.CONFIG, LockInIcons.Tune, configLabel, LockInTab.CONFIG.tag)
         )
     }
 
-    BoxWithConstraints(
+    val density = LocalDensity.current
+    val wideScreenPx = remember(density) { with(density) { 700.dp.roundToPx() } }
+    var isWideScreen by remember { mutableStateOf(false) }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(VoidBlack)
+            .onSizeChanged {
+                val wide = it.width >= wideScreenPx
+                if (isWideScreen != wide) isWideScreen = wide
+            }
     ) {
-        val isWideScreen = maxWidth >= 700.dp
 
         if (isWideScreen) {
             Row(
@@ -307,71 +305,47 @@ private fun ShellContent(
 
         is UiState.Success -> {
             val payload = dashboardState.data
-            AnimatedContent(
-                targetState = activeTab,
-                transitionSpec = {
-                    val forward = targetState.ordinal >= initialState.ordinal
-                    val slideInSpec = spring<IntOffset>(
-                        dampingRatio = 0.88f,
-                        stiffness = 380f
+            when (activeTab) {
+                LockInTab.LOG -> {
+                    LogScreen(
+                        subjects = payload.subjects,
+                        selectedSubjectId = selectedSubjectId,
+                        isSubmitting = isSubmitting,
+                        statusBanner = statusBanner,
+                        onSelectSubject = viewModel::selectSubject,
+                        onAddSubject = { name, onDone ->
+                            viewModel.addSubject(name, selectAfterAdd = true, onDone = onDone)
+                        },
+                        onSubmitHours = { rawHours, onDone ->
+                            viewModel.submitStudyHours(rawHours, payload.subjects, onDone)
+                        },
+                        onClearStatusBanner = viewModel::clearStatusBanner
                     )
-                    val slideOutSpec = spring<IntOffset>(
-                        dampingRatio = 0.95f,
-                        stiffness = 460f
+                }
+
+                LockInTab.GRAPH -> {
+                    GraphScreen(
+                        analytics = payload.analytics,
+                        onDeleteLog = viewModel::deleteStudyLog,
+                        onBackToLog = { onSelectTab(LockInTab.LOG) }
                     )
-                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                        slideInHorizontally(slideInSpec) { w ->
-                            if (forward) w / 10 else -w / 10
-                        }) togetherWith
-                        (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                            slideOutHorizontally(slideOutSpec) { w ->
-                                if (forward) -w / 12 else w / 12
-                            })
-                },
-                label = "tab_transition"
-            ) { tab ->
-                when (tab) {
-                    LockInTab.LOG -> {
-                        LogScreen(
-                            subjects = payload.subjects,
-                            selectedSubjectId = selectedSubjectId,
-                            isSubmitting = isSubmitting,
-                            statusBanner = statusBanner,
-                            onSelectSubject = viewModel::selectSubject,
-                            onAddSubject = { name, onDone ->
-                                viewModel.addSubject(name, selectAfterAdd = true, onDone = onDone)
-                            },
-                            onSubmitHours = { rawHours, onDone ->
-                                viewModel.submitStudyHours(rawHours, payload.subjects, onDone)
-                            },
-                            onClearStatusBanner = viewModel::clearStatusBanner
-                        )
-                    }
+                }
 
-                    LockInTab.GRAPH -> {
-                        GraphScreen(
-                            analytics = payload.analytics,
-                            onDeleteLog = viewModel::deleteStudyLog,
-                            onBackToLog = { onSelectTab(LockInTab.LOG) }
-                        )
-                    }
-
-                    LockInTab.CONFIG -> {
-                        ConfigScreen(
-                            challenge = payload.analytics.challenge,
-                            subjects = payload.subjects,
-                            userEmail = userEmail,
-                            statusBanner = statusBanner,
-                            onSaveChallenge = viewModel::saveChallengeConfig,
-                            onAddSubject = { name, onDone ->
-                                viewModel.addSubject(name, selectAfterAdd = false, onDone = onDone)
-                            },
-                            onDeleteSubject = viewModel::deleteSubject,
-                            onUpdateReminder = viewModel::updateReminderSettings,
-                            onReportStatus = viewModel::reportStatus,
-                            onBackToLog = { onSelectTab(LockInTab.LOG) }
-                        )
-                    }
+                LockInTab.CONFIG -> {
+                    ConfigScreen(
+                        challenge = payload.analytics.challenge,
+                        subjects = payload.subjects,
+                        userEmail = userEmail,
+                        statusBanner = statusBanner,
+                        onSaveChallenge = viewModel::saveChallengeConfig,
+                        onAddSubject = { name, onDone ->
+                            viewModel.addSubject(name, selectAfterAdd = false, onDone = onDone)
+                        },
+                        onDeleteSubject = viewModel::deleteSubject,
+                        onUpdateReminder = viewModel::updateReminderSettings,
+                        onReportStatus = viewModel::reportStatus,
+                        onBackToLog = { onSelectTab(LockInTab.LOG) }
+                    )
                 }
             }
         }
@@ -380,9 +354,9 @@ private fun ShellContent(
 
 @Composable
 private fun tabIcon(tab: LockInTab): ImageVector = when (tab) {
-    LockInTab.LOG -> Icons.Rounded.Schedule
-    LockInTab.GRAPH -> Icons.Rounded.Insights
-    LockInTab.CONFIG -> Icons.Rounded.Tune
+    LockInTab.LOG -> LockInIcons.Schedule
+    LockInTab.GRAPH -> LockInIcons.Insights
+    LockInTab.CONFIG -> LockInIcons.Tune
 }
 
 @Composable
@@ -397,10 +371,12 @@ private fun AppleNavigationRail(
     activeTab: LockInTab,
     onSelectTab: (LockInTab) -> Unit
 ) {
+    val density = LocalDensity.current
     val itemHeight = 58.dp
     val itemGap = 8.dp
-    val pillOffsetY by animateDpAsState(
-        targetValue = (itemHeight + itemGap) * activeTab.ordinal,
+    val stepPx = with(density) { (itemHeight + itemGap).toPx() }
+    val pillOffsetPx by animateFloatAsState(
+        targetValue = stepPx * activeTab.ordinal,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMedium
@@ -419,7 +395,7 @@ private fun AppleNavigationRail(
     ) {
         Box(
             modifier = Modifier
-                .offset(y = pillOffsetY)
+                .graphicsLayer { translationY = pillOffsetPx }
                 .fillMaxWidth()
                 .height(itemHeight)
                 .clip(CircleShape)
@@ -434,14 +410,6 @@ private fun AppleNavigationRail(
             LockInTab.entries.forEach { tab ->
                 val selected = tab == activeTab
                 val tint = if (selected) VoidBlack else MutedGray
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.08f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "rail_icon_pop"
-                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -460,12 +428,7 @@ private fun AppleNavigationRail(
                         imageVector = tabIcon(tab),
                         contentDescription = tabLabel(tab),
                         tint = tint,
-                        modifier = Modifier
-                            .size(21.dp)
-                            .graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                            }
+                        modifier = Modifier.size(21.dp)
                     )
                     Text(
                         text = tabLabel(tab),

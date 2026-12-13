@@ -4,9 +4,15 @@ import com.example.data.model.ChallengeOutcome
 import com.example.data.model.LockInChallenge
 import com.example.data.model.StudyLog
 import com.example.ui.AnalyticsCalculator
+import com.example.util.DateEpochUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 class AnalyticsCalculatorTest {
 
@@ -44,6 +50,8 @@ class AnalyticsCalculatorTest {
         assertNotNull(result.hardestDay)
         assertEquals(6, result.hardestDay?.dayNumber)
         assertEquals(11.5, result.hardestDay?.totalHours ?: 0.0, 0.001)
+        assertTrue(result.recentLogs.size <= 15)
+        assertTrue(result.allRecentDays.size <= 30)
     }
 
     @Test
@@ -78,5 +86,33 @@ class AnalyticsCalculatorTest {
         assertEquals(10, result.daysCompletedCount)
         assertEquals(0, result.currentStreak)
         assertEquals(10, result.longestStreak)
+    }
+
+    @Test
+    fun `zero allocation DateEpochUtils matches UTC calendar formatting`() {
+        val tz = TimeZone.getTimeZone("UTC")
+        val shortFmt = SimpleDateFormat("MM/dd", Locale.US).apply { timeZone = tz }
+        val fullFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+        val dayFmt = SimpleDateFormat("EEE", Locale.US).apply { timeZone = tz }
+
+        val cal = Calendar.getInstance(tz)
+        val sampleDates = listOf(
+            Triple(2024, Calendar.FEBRUARY, 29),
+            Triple(2025, Calendar.MARCH, 1),
+            Triple(2026, Calendar.DECEMBER, 13),
+            Triple(2027, Calendar.JANUARY, 1),
+            Triple(1970, Calendar.JANUARY, 1)
+        )
+        for ((y, m, d) in sampleDates) {
+            cal.clear()
+            cal.set(y, m, d, 0, 0, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val expectedEpoch = cal.timeInMillis / 86_400_000L
+            val actualEpoch = DateEpochUtils.toEpochDay(y, m, d)
+            assertEquals(expectedEpoch, actualEpoch)
+            assertEquals(shortFmt.format(cal.time), DateEpochUtils.formatShortDate(actualEpoch))
+            assertEquals(fullFmt.format(cal.time), DateEpochUtils.formatFullDate(actualEpoch))
+            assertEquals(dayFmt.format(cal.time).uppercase(Locale.US), DateEpochUtils.formatShortDayOfWeek(actualEpoch))
+        }
     }
 }
