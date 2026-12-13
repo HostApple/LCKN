@@ -1,0 +1,6 @@
+{
+  "name": "lckn",
+  "description": "Minimalist black-and-white coder-style study tracker with lock-in challenges, daily hour logging, subjects, streaks, and progress graphs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

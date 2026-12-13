@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">lckn</string>
+    <string name="splash_credit">Made by Arghyo(HostApple)</string>
+    <string name="auth_title">lckn</string>
+    <string name="auth_sign_in_cta">Continue with Google</string>
+    <string name="tab_log">Log</string>
+    <string name="tab_graph">Stats</string>
+    <string name="tab_config">Setup</string>
+    <string name="submit_cta">Log</string>
+    <string name="verdict_congrats_title">Congratulations</string>
+    <string name="verdict_failed_title">YOUR WISH IS NEVER GETTING FILLED</string>
+    <string name="notification_channel_name">Study Reminders</string>
+    <string name="notification_channel_description">Daily reminder to log your study hours.</string>
+    <string name="notification_title">lckn</string>
+    <string name="notification_body">Log your study hours today to keep your streak.</string>
+</resources>

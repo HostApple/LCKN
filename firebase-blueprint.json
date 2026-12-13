@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "Challenge": {
+      "title": "LockInChallenge",
+      "description": "User-configured multi-day lock-in study challenge with daily hour goal and reminder preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "durationDays": {
+          "type": "integer",
+          "description": "Total number of days in the lock-in challenge (1 to 365)."
+        },
+        "dailyGoalHours": {
+          "type": "number",
+          "description": "Target study hours per day (0.5 to 24.0)."
+        },
+        "startEpochDay": {
+          "type": "integer",
+          "description": "LocalDate epoch day when the challenge started."
+        },
+        "verdictDismissed": {
+          "type": "boolean",
+          "description": "Whether the end-of-challenge popup has been dismissed."
+        },
+        "reminderEnabled": {
+          "type": "boolean",
+          "description": "Whether daily notification reminders are enabled."
+        },
+        "reminderHour": {
+          "type": "integer",
+          "description": "Hour of day (0-23) for the daily study reminder."
+        },
+        "reminderMinute": {
+          "type": "integer",
+          "description": "Minute of hour (0-59) for the daily study reminder."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "durationDays",
+        "dailyGoalHours",
+        "startEpochDay",
+        "verdictDismissed",
+        "reminderEnabled",
+        "reminderHour",
+        "reminderMinute",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Subject": {
+      "title": "StudySubject",
+      "description": "User-defined study subject tag for categorizing logged hours.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Subject name (1 to 40 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyLog": {
+      "title": "StudyLogEntry",
+      "description": "Logged study hours entry associated with a challenge, subject, and calendar epoch day.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "challengeId": {
+          "type": "string",
+          "description": "Parent challenge document ID."
+        },
+        "subjectId": {
+          "type": "string",
+          "description": "Subject document ID or 'general'."
+        },
+        "subjectName": {
+          "type": "string",
+          "description": "Denormalized subject label at time of logging."
+        },
+        "epochDay": {
+          "type": "integer",
+          "description": "LocalDate epoch day of the logged study session."
+        },
+        "hours": {
+          "type": "number",
+          "description": "Study hours logged (> 0.0 and <= 24.0)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "challengeId",
+        "subjectId",
+        "subjectName",
+        "epochDay",
+        "hours",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/Challenge" },
+      "description": "User-scoped lock-in challenges and reminder settings."
+    },
+    "/users/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "User-scoped study subjects."
+    },
+    "/users/{userId}/studyLogs/{logId}": {
+      "schema": { "$ref": "#/entities/StudyLog" },
+      "description": "User-scoped study hour log entries."
+    }
+  }
+}
