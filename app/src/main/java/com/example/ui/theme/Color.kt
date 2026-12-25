@@ -36,3 +36,9 @@ val HeatmapLevel4 = PureWhite
 val GraphGreen = Color(0xFF34D17A)
 val GraphGreenText = Color(0xFF3CE085)
 val GraphGreenSoft = Color(0x2434D17A)
+
+// NoGn status tokens
+val StatusYellow = Color(0xFFFFD23F)
+val StatusYellowSoft = Color(0x24FFD23F)
+val StatusRed = Color(0xFFFF5A5F)
+val StatusRedSoft = Color(0x24FF5A5F)

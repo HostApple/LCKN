@@ -56,7 +56,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -80,6 +83,7 @@ import com.google.firebase.auth.auth
 
 private enum class LockInTab(val tag: String) {
     LOG("tab_log"),
+    NOGN("tab_nogn"),
     GRAPH("tab_graph"),
     CONFIG("tab_config")
 }
@@ -147,7 +151,31 @@ private fun AuthenticatedShell(
     val selectedSubjectId by viewModel.selectedSubjectId.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
     var activeTab by rememberSaveable { mutableStateOf(LockInTab.LOG) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.checkForUpdates()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Hard block: do not render app shell or tabs when a mandatory update is available
+    val pendingUpdate = availableUpdate
+    if (pendingUpdate != null && pendingUpdate.forceUpdate) {
+        ForceUpdateScreen(
+            update = pendingUpdate,
+            isChecking = isCheckingUpdate,
+            onCheckAgain = viewModel::checkForUpdates
+        )
+        return
+    }
 
     val successPayload = (dashboardState as? UiState.Success)?.data
     LaunchedEffect(
@@ -168,11 +196,13 @@ private fun AuthenticatedShell(
     }
 
     val logLabel = stringResource(R.string.tab_log)
+    val nognLabel = stringResource(R.string.tab_nogn)
     val graphLabel = stringResource(R.string.tab_graph)
     val configLabel = stringResource(R.string.tab_config)
-    val dockItems = remember(logLabel, graphLabel, configLabel) {
+    val dockItems = remember(logLabel, nognLabel, graphLabel, configLabel) {
         listOf(
             RubberDockItem(LockInTab.LOG, LockInIcons.Schedule, logLabel, LockInTab.LOG.tag),
+            RubberDockItem(LockInTab.NOGN, LockInIcons.Shield, nognLabel, LockInTab.NOGN.tag),
             RubberDockItem(LockInTab.GRAPH, LockInIcons.Insights, graphLabel, LockInTab.GRAPH.tag),
             RubberDockItem(LockInTab.CONFIG, LockInIcons.Tune, configLabel, LockInTab.CONFIG.tag)
         )
@@ -250,7 +280,12 @@ private fun AuthenticatedShell(
         }
     }
 
-    if (successPayload != null &&
+    if (pendingUpdate != null) {
+        UpdateDialog(
+            update = pendingUpdate,
+            onDismiss = viewModel::dismissUpdateDialog
+        )
+    } else if (successPayload != null &&
         successPayload.analytics.challengeOutcome != ChallengeOutcome.IN_PROGRESS &&
         !successPayload.analytics.challenge.verdictDismissed
     ) {
@@ -323,10 +358,19 @@ private fun ShellContent(
                     )
                 }
 
+                LockInTab.NOGN -> {
+                    NoGnScreen(
+                        summary = payload.analytics.nognSummary,
+                        statusBanner = statusBanner,
+                        onLogNoGn = viewModel::logNoGnStatus,
+                        onClearStatusBanner = viewModel::clearStatusBanner,
+                        onBackToLog = { onSelectTab(LockInTab.LOG) }
+                    )
+                }
+
                 LockInTab.GRAPH -> {
                     GraphScreen(
                         analytics = payload.analytics,
-                        onDeleteLog = viewModel::deleteStudyLog,
                         onBackToLog = { onSelectTab(LockInTab.LOG) }
                     )
                 }
@@ -355,6 +399,7 @@ private fun ShellContent(
 @Composable
 private fun tabIcon(tab: LockInTab): ImageVector = when (tab) {
     LockInTab.LOG -> LockInIcons.Schedule
+    LockInTab.NOGN -> LockInIcons.Shield
     LockInTab.GRAPH -> LockInIcons.Insights
     LockInTab.CONFIG -> LockInIcons.Tune
 }
@@ -362,6 +407,7 @@ private fun tabIcon(tab: LockInTab): ImageVector = when (tab) {
 @Composable
 private fun tabLabel(tab: LockInTab): String = when (tab) {
     LockInTab.LOG -> stringResource(R.string.tab_log)
+    LockInTab.NOGN -> stringResource(R.string.tab_nogn)
     LockInTab.GRAPH -> stringResource(R.string.tab_graph)
     LockInTab.CONFIG -> stringResource(R.string.tab_config)
 }

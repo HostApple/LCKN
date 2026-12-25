@@ -23,12 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,7 +46,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DayBoxData
 import com.example.data.model.LockInAnalytics
-import com.example.data.model.StudyLog
 import com.example.ui.components.StatCard
 import com.example.ui.theme.CardDark
 import com.example.ui.theme.DimGray
@@ -64,7 +60,6 @@ import com.example.ui.theme.LockInIcons
 import com.example.ui.theme.MutedGray
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.VoidBlack
-import com.example.util.DateEpochUtils
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -79,7 +74,6 @@ private val HeatmapBoxShape = RoundedCornerShape(12.dp)
 @Composable
 fun GraphScreen(
     analytics: LockInAnalytics,
-    onDeleteLog: (String) -> Unit,
     onBackToLog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -170,24 +164,6 @@ fun GraphScreen(
                     SubjectBreakdownCard(
                         analytics = analytics,
                         modifier = Modifier.padding(bottom = 14.dp)
-                    )
-                }
-            }
-
-            if (analytics.recentLogs.isNotEmpty()) {
-                item(key = "recent_header") {
-                    Text(
-                        text = "Recent",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MutedGray,
-                        modifier = Modifier.padding(top = 6.dp, start = 4.dp, bottom = 10.dp)
-                    )
-                }
-                items(analytics.recentLogs.take(12), key = { it.id }) { log ->
-                    LogEntryRow(
-                        log = log,
-                        onDelete = { onDeleteLog(log.id) },
-                        modifier = Modifier.padding(bottom = 10.dp)
                     )
                 }
             }
@@ -352,14 +328,15 @@ private fun LockInBoxesRow(
                     )
                     .background(fillColor)
                     .clickable { onSelectDay(idx) }
-                    .padding(7.dp)
                     .testTag("lockin_box_${day.dayNumber}")
             ) {
                 Text(
                     text = "${day.dayNumber}",
                     style = MaterialTheme.typography.labelSmall,
                     color = dayNumColor,
-                    modifier = Modifier.align(Alignment.TopStart)
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 7.dp, top = 6.dp)
                 )
                 if (isHardest) {
                     Icon(
@@ -367,15 +344,18 @@ private fun LockInBoxesRow(
                         contentDescription = "Hardest day",
                         tint = textColor,
                         modifier = Modifier
-                            .size(12.dp)
                             .align(Alignment.TopEnd)
+                            .padding(end = 6.dp, top = 6.dp)
+                            .size(12.dp)
                     )
                 }
                 Text(
                     text = if (day.totalHours > 0.0) "${formatHours(day.totalHours)}h" else "–",
                     style = MaterialTheme.typography.labelMedium,
                     color = textColor,
-                    modifier = Modifier.align(Alignment.BottomEnd)
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 7.dp, bottom = 7.dp)
                 )
             }
         }
@@ -460,6 +440,8 @@ private fun WeeklySummaryCard(
         ) {
             weekly.days.forEach { day ->
                 val targetFraction = (day.totalHours / maxBar).toFloat().coerceIn(0f, 1f)
+                val barColor = if (day.goalMet) PureWhite else MutedGray
+
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -487,7 +469,7 @@ private fun WeeklySummaryCard(
                         if (day.totalHours > 0.0) {
                             val fillH = (h * targetFraction.coerceAtLeast(0.08f)).coerceAtMost(h)
                             drawRoundRect(
-                                color = if (day.goalMet) PureWhite else MutedGray,
+                                color = barColor,
                                 topLeft = Offset(0f, h - fillH),
                                 size = Size(w, fillH),
                                 cornerRadius = corner
@@ -563,51 +545,6 @@ private fun SubjectBreakdownCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LogEntryRow(
-    log: StudyLog,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(CardDark)
-            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "${formatHours(log.hours)}h · ${log.subjectName}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = PureWhite
-            )
-            Text(
-                text = DateEpochUtils.formatShortDate(log.epochDay),
-                style = MaterialTheme.typography.labelSmall,
-                color = DimGray
-            )
-        }
-        Box(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(CircleShape)
-                .clickable(onClick = onDelete)
-                .testTag("delete_log_${log.id}"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Delete entry",
-                tint = MutedGray,
-                modifier = Modifier.size(16.dp)
-            )
         }
     }
 }

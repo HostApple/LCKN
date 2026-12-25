@@ -85,6 +85,20 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidNoGnLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.epochDay is int &&
+             data.epochDay >= 0 &&
+             data.epochDay <= 100000 &&
+             data.status is string &&
+             (data.status == 'yeay' || data.status == 'resisted' || data.status == 'gnd') &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/challenges/{challengeId} {
       allow list: if isOwner(userId);
       allow get: if isOwner(userId) && isValidId(challengeId);
@@ -160,17 +174,39 @@ service cloud.firestore {
                        isValidStudyLog(incoming(), userId) &&
                        exists(/databases/$(database)/documents/users/$(userId)/challenges/$(incoming().challengeId));
 
-      allow update: if isOwner(userId) &&
-                       isValidId(logId) &&
-                       isValidStudyLog(incoming(), userId) &&
-                       incoming().userId == existing().userId &&
-                       incoming().challengeId == existing().challengeId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'subjectId', 'subjectName', 'epochDay', 'hours', 'updatedAt'
-                       ]);
+      // Study logs are append-only so logged hours cannot be edited or deleted.
+      allow update, delete: if false;
+    }
 
-      allow delete: if isOwner(userId) && isValidId(logId);
+    match /users/{userId}/nognLogs/{epochDayId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(epochDayId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(epochDayId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'epochDay', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'epochDay', 'status', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidNoGnLog(incoming(), userId) &&
+                       epochDayId == string(incoming().epochDay);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(epochDayId) &&
+                       isValidNoGnLog(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().epochDay == existing().epochDay &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /appUpdates/{docId} {
+      allow get: if isSignedIn() && docId == 'latest';
+      allow list, create, update, delete: if false;
     }
   }
 }

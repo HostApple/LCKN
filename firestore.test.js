@@ -56,11 +56,13 @@ function validChallengePayload(uid, offsetMs = 5000) {
   };
 }
 
-test("Unauthenticated user: cannot read or write challenges, subjects, or studyLogs", async () => {
+test("Unauthenticated user: cannot read or write challenges, subjects, studyLogs, nognLogs, or appUpdates", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/challenges`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/subjects`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/studyLogs`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/nognLogs`).get());
+  await assertFails(unauthDb.collection("appUpdates").doc("latest").get());
   await assertFails(
     unauthDb
       .collection(`users/${ALICE_UID}/challenges`)
@@ -76,12 +78,29 @@ test("Cross-user isolation: Bob cannot read or write Alice's collections", async
       .collection(`users/${ALICE_UID}/challenges`)
       .doc("active")
       .set(validChallengePayload(ALICE_UID));
+    await db
+      .collection(`users/${ALICE_UID}/nognLogs`)
+      .doc("20800")
+      .set({
+        userId: ALICE_UID,
+        epochDay: 20800,
+        status: "yeay",
+        createdAt: new Date(Date.now() - 5000),
+        updatedAt: new Date(Date.now() - 5000),
+      });
   });
 
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   await assertFails(bobDb.collection(`users/${ALICE_UID}/challenges`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/nognLogs`).get());
   await assertFails(
     bobDb.collection(`users/${ALICE_UID}/challenges`).doc("active").get()
+  );
+  await assertFails(
+    bobDb
+      .collection(`users/${ALICE_UID}/nognLogs`)
+      .doc("20800")
+      .update({ status: "gnd", updatedAt: new Date(Date.now() - 1000) })
   );
   await assertFails(
     bobDb
@@ -110,7 +129,6 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
 
   await assertSucceeds(challengeRef.set(validChallengePayload(ALICE_UID)));
 
-  // Action 1: update challenge parameters
   await assertSucceeds(
     challengeRef.update({
       durationDays: 21,
@@ -121,7 +139,6 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
     })
   );
 
-  // Action 2: dismiss verdict
   await assertSucceeds(
     challengeRef.update({
       verdictDismissed: true,
@@ -129,7 +146,6 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
     })
   );
 
-  // Action 3: update reminder preferences
   await assertSucceeds(
     challengeRef.update({
       reminderEnabled: true,
@@ -139,7 +155,6 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
     })
   );
 
-  // Reject ghost field
   await assertFails(
     aliceDb
       .collection(`users/${ALICE_UID}/challenges`)
@@ -150,7 +165,6 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
       })
   );
 
-  // Reject immutable createdAt overwrite
   await assertFails(
     challengeRef.update({
       createdAt: new Date(Date.now() - 100),
@@ -158,7 +172,6 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
     })
   );
 
-  // Reject out-of-range durationDays or future timestamp
   await assertFails(
     challengeRef.update({
       durationDays: 0,
@@ -173,11 +186,10 @@ test("Authenticated owner: valid Challenge create, partial updates, and rejectio
   );
 });
 
-test("Authenticated owner: valid Subject & StudyLog CRUD and relational challenge check", async () => {
+test("Authenticated owner: append-only StudyLog create/list and rejection of update/delete", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const now = new Date(Date.now() - 5000);
 
-  // StudyLog cannot be created before parent challenge exists
   await assertFails(
     aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_1").set({
       userId: ALICE_UID,
@@ -191,7 +203,6 @@ test("Authenticated owner: valid Subject & StudyLog CRUD and relational challeng
     })
   );
 
-  // Create challenge & subject
   await assertSucceeds(
     aliceDb
       .collection(`users/${ALICE_UID}/challenges`)
@@ -207,7 +218,6 @@ test("Authenticated owner: valid Subject & StudyLog CRUD and relational challeng
     })
   );
 
-  // Create valid study log (both float and integer hours satisfy `is number`)
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_1").set({
       userId: ALICE_UID,
@@ -221,7 +231,6 @@ test("Authenticated owner: valid Subject & StudyLog CRUD and relational challeng
     })
   );
 
-  // Reject @DocumentId `id` key inside payload
   await assertFails(
     aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_2").set({
       id: "log_2",
@@ -236,7 +245,6 @@ test("Authenticated owner: valid Subject & StudyLog CRUD and relational challeng
     })
   );
 
-  // Reject > 24 hours or <= 0 hours
   await assertFails(
     aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_3").set({
       userId: ALICE_UID,
@@ -250,24 +258,97 @@ test("Authenticated owner: valid Subject & StudyLog CRUD and relational challeng
     })
   );
 
-  // Partial update on study log
-  await assertSucceeds(
+  // Study logs are immutable: update and delete must fail
+  await assertFails(
     aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_1").update({
       hours: 7.0,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_1").delete()
+  );
 
-  // List queries match Kotlin repository paths
   await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/challenges`).get());
   await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/subjects`).get());
   await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/studyLogs`).get());
-
-  // Delete succeeds for owner
-  await assertSucceeds(
-    aliceDb.collection(`users/${ALICE_UID}/studyLogs`).doc("log_1").delete()
-  );
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/subjects`).doc("dsa").delete()
+  );
+});
+
+test("Authenticated owner: NoGn daily logs CRUD validation and immutable epochDay/delete", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+  const nognRef = aliceDb.collection(`users/${ALICE_UID}/nognLogs`).doc("20800");
+
+  await assertSucceeds(
+    nognRef.set({
+      userId: ALICE_UID,
+      epochDay: 20800,
+      status: "yeay",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    nognRef.update({
+      status: "resisted",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  await assertSucceeds(
+    nognRef.update({
+      status: "gnd",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject invalid status
+  await assertFails(
+    nognRef.update({
+      status: "maybe",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject mismatched doc ID
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/nognLogs`).doc("20801").set({
+      userId: ALICE_UID,
+      epochDay: 20802,
+      status: "yeay",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject delete
+  await assertFails(nognRef.delete());
+});
+
+test("appUpdates/latest is read-only get for signed-in users", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("appUpdates").doc("latest").set({
+      versionCode: 2,
+      versionName: "1.1",
+      downloadUrl: "https://github.com/example/lckn/releases/latest",
+      notes: "Added NoGn tracker",
+      forceUpdate: false,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(aliceDb.collection("appUpdates").doc("latest").get());
+  await assertFails(aliceDb.collection("appUpdates").get());
+  await assertFails(aliceDb.collection("appUpdates").doc("other").get());
+  await assertFails(
+    aliceDb.collection("appUpdates").doc("latest").set({
+      versionCode: 99,
+      versionName: "9.9",
+      downloadUrl: "https://evil.example/a.apk",
+    })
   );
 });

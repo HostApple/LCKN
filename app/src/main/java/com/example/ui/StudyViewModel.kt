@@ -1,12 +1,15 @@
 package com.example.ui
 
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.compose.runtime.Immutable
+import com.example.BuildConfig
 import com.example.data.firestore.StudyRepository
+import com.example.data.model.AppUpdateInfo
 import com.example.data.model.LockInAnalytics
 import com.example.data.model.LockInChallenge
+import com.example.data.model.NoGnStatus
 import com.example.data.model.StudySubject
 import com.example.data.model.UiState
 import com.example.util.DateEpochUtils
@@ -44,11 +47,15 @@ class StudyViewModel(
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
 
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
     val dashboardState: StateFlow<UiState<DashboardPayload>> = combine(
         repository.observeChallenges(currentUserId),
         repository.observeSubjects(currentUserId),
-        repository.observeStudyLogs(currentUserId)
-    ) { challenges, subjects, logs ->
+        repository.observeStudyLogs(currentUserId),
+        repository.observeNoGnLogs(currentUserId)
+    ) { challenges, subjects, logs, nognLogs ->
         val activeChallenge = challenges.firstOrNull { it.id == StudyRepository.ACTIVE_CHALLENGE_ID }
             ?: challenges.firstOrNull()
             ?: LockInChallenge(
@@ -61,6 +68,7 @@ class StudyViewModel(
         val analytics = AnalyticsCalculator.compute(
             challenge = activeChallenge,
             logs = logs,
+            nognLogs = nognLogs,
             todayEpochDay = DateEpochUtils.todayEpochDay()
         )
         UiState.Success(DashboardPayload(analytics = analytics, subjects = subjects)) as UiState<DashboardPayload>
@@ -81,9 +89,37 @@ class StudyViewModel(
             initialValue = UiState.Loading
         )
 
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureActiveChallenge(currentUserId, DateEpochUtils.todayEpochDay())
+        }
+        checkForUpdates()
+    }
+
+    fun checkForUpdates() {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            try {
+                val latest = repository.fetchLatestUpdate()
+                _availableUpdate.value = if (latest != null && latest.versionCode > BuildConfig.VERSION_CODE) {
+                    latest
+                } else {
+                    null
+                }
+            } finally {
+                _isCheckingUpdate.value = false
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val current = _availableUpdate.value
+        if (current != null && !current.forceUpdate) {
+            _availableUpdate.value = null
         }
     }
 
@@ -136,6 +172,24 @@ class StudyViewModel(
                     _statusBanner.value = err.localizedMessage ?: "Failed to save"
                 }
             )
+        }
+    }
+
+    fun logNoGnStatus(status: NoGnStatus) {
+        viewModelScope.launch {
+            repository.saveNoGnStatus(
+                userId = currentUserId,
+                epochDay = DateEpochUtils.todayEpochDay(),
+                status = status
+            ).onSuccess {
+                _statusBanner.value = when (status) {
+                    NoGnStatus.YEAY -> "yeay logged"
+                    NoGnStatus.RESISTED -> "resisted logged"
+                    NoGnStatus.GND -> "gnd · streak reset"
+                }
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to save"
+            }
         }
     }
 
@@ -251,16 +305,6 @@ class StudyViewModel(
             }.onFailure { err ->
                 _statusBanner.value = err.localizedMessage ?: "Failed to update"
             }
-        }
-    }
-
-    fun deleteStudyLog(logId: String) {
-        viewModelScope.launch {
-            repository.deleteStudyLog(currentUserId, logId)
-                .onSuccess { _statusBanner.value = "Entry removed" }
-                .onFailure { err ->
-                    _statusBanner.value = err.localizedMessage ?: "Failed to delete"
-                }
         }
     }
 

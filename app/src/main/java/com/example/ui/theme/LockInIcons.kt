@@ -318,6 +318,47 @@ object LockInIcons {
             }
         }
     }
+
+    val Shield: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
+        materialIcon("LockIn.Shield") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2f)
+                lineTo(4f, 5f)
+                verticalLineToRelative(6.09f)
+                curveToRelative(0f, 5.05f, 3.41f, 9.76f, 8f, 10.91f)
+                curveToRelative(4.59f, -1.15f, 8f, -5.86f, 8f, -10.91f)
+                verticalLineTo(5f)
+                lineToRelative(-8f, -3f)
+                close()
+                moveTo(18f, 11.09f)
+                curveToRelative(0f, 4f, -2.55f, 7.7f, -6f, 8.83f)
+                curveToRelative(-3.45f, -1.13f, -6f, -4.82f, -6f, -8.83f)
+                verticalLineToRelative(-4.7f)
+                lineToRelative(6f, -2.25f)
+                lineToRelative(6f, 2.25f)
+                verticalLineToRelative(4.7f)
+                close()
+            }
+        }
+    }
+
+    val ArrowDownward: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
+        materialIcon("LockIn.ArrowDownward") {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(20f, 12f)
+                lineToRelative(-1.41f, -1.41f)
+                lineTo(13f, 16.17f)
+                verticalLineTo(4f)
+                horizontalLineToRelative(-2f)
+                verticalLineToRelative(12.17f)
+                lineToRelative(-5.58f, -5.59f)
+                lineTo(4f, 12f)
+                lineToRelative(8f, 8f)
+                lineToRelative(8f, -8f)
+                close()
+            }
+        }
+    }
 }
 
 private inline fun materialIcon(

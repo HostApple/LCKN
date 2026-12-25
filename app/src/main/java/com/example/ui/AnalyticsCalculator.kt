@@ -4,17 +4,22 @@ import com.example.data.model.ChallengeOutcome
 import com.example.data.model.DayBoxData
 import com.example.data.model.LockInAnalytics
 import com.example.data.model.LockInChallenge
+import com.example.data.model.NoGnLog
+import com.example.data.model.NoGnStatus
+import com.example.data.model.NoGnSummaryData
 import com.example.data.model.StudyLog
 import com.example.data.model.SubjectTotal
 import com.example.data.model.WeeklySummaryData
 import com.example.util.DateEpochUtils
-import com.google.firebase.Timestamp
 
 object AnalyticsCalculator {
+
+    private const val NOGN_GRID_WEEKS = 20
 
     fun compute(
         challenge: LockInChallenge,
         logs: List<StudyLog>,
+        nognLogs: List<NoGnLog> = emptyList(),
         todayEpochDay: Long = DateEpochUtils.todayEpochDay()
     ): LockInAnalytics {
         val duration = challenge.durationDays.coerceIn(1L, 365L).toInt()
@@ -22,12 +27,12 @@ object AnalyticsCalculator {
         val startDay = challenge.startEpochDay
         val endExclusive = startDay + duration
 
-        // Group all logs by epochDay for streak & weekly summaries
-        val allHoursByDay = mutableMapOf<Long, Double>()
-        val challengeLogsByDay = mutableMapOf<Long, MutableList<StudyLog>>()
-        val subjectHoursMap = mutableMapOf<Pair<String, String>, Double>()
+        val allHoursByDay = HashMap<Long, Double>()
+        val challengeLogsByDay = HashMap<Long, MutableList<StudyLog>>()
+        val subjectHoursMap = HashMap<Pair<String, String>, Double>()
 
-        for (log in logs) {
+        for (i in logs.indices) {
+            val log = logs[i]
             allHoursByDay[log.epochDay] = (allHoursByDay[log.epochDay] ?: 0.0) + log.hours
             if (log.epochDay in startDay until endExclusive) {
                 challengeLogsByDay.getOrPut(log.epochDay) { mutableListOf() }.add(log)
@@ -38,11 +43,18 @@ object AnalyticsCalculator {
 
         val dayBoxes = (0 until duration).map { offset ->
             val epoch = startDay + offset
-            val dayLogs = challengeLogsByDay[epoch].orEmpty()
-            val total = dayLogs.sumOf { it.hours }
-            val breakdown = mutableMapOf<String, Double>()
-            for (l in dayLogs) {
-                breakdown[l.subjectName] = (breakdown[l.subjectName] ?: 0.0) + l.hours
+            val dayLogs = challengeLogsByDay[epoch]
+            var total = 0.0
+            val breakdown = if (dayLogs.isNullOrEmpty()) {
+                emptyMap()
+            } else {
+                HashMap<String, Double>(dayLogs.size).also { map ->
+                    for (j in dayLogs.indices) {
+                        val l = dayLogs[j]
+                        total += l.hours
+                        map[l.subjectName] = (map[l.subjectName] ?: 0.0) + l.hours
+                    }
+                }
             }
             DayBoxData(
                 dayNumber = offset + 1,
@@ -75,11 +87,12 @@ object AnalyticsCalculator {
         val targetTotalHours = duration * goal
         val hardestDay = dayBoxes.filter { it.totalHours > 0.0 }.maxByOrNull { it.totalHours }
 
-        // Streak calculation across logged days up to today
+        // Study time streaks are strictly independent of NoGn
         val currentStreak = computeCurrentStreak(allHoursByDay, goal, todayEpochDay)
         val longestStreak = computeLongestStreak(dayBoxes, allHoursByDay, goal)
 
-        // Weekly progress summary (rolling last 7 days ending today) - O(1) lookup via allHoursByDay
+        val nognSummary = computeNoGnSummary(nognLogs, todayEpochDay)
+
         val weekStart = todayEpochDay - 6L
         val weekDays = (0..6).map { idx ->
             val epoch = weekStart + idx
@@ -159,12 +172,6 @@ object AnalyticsCalculator {
             else -> ChallengeOutcome.IN_PROGRESS
         }
 
-        // Keep only the top 15 recent logs in UI state (GraphScreen renders up to 12)
-        val sortedRecentLogs = logs.sortedWith(
-            compareByDescending<StudyLog> { it.epochDay }
-                .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
-        ).take(15)
-
         return LockInAnalytics(
             challenge = challenge,
             dayBoxes = dayBoxes,
@@ -180,8 +187,55 @@ object AnalyticsCalculator {
             allRecentDays = allRecentDays,
             allTimeTotalHours = allTimeTotalHours,
             subjectTotals = subjectTotals,
-            challengeOutcome = challengeOutcome,
-            recentLogs = sortedRecentLogs
+            nognSummary = nognSummary,
+            challengeOutcome = challengeOutcome
+        )
+    }
+
+    private fun computeNoGnSummary(
+        nognLogs: List<NoGnLog>,
+        todayEpochDay: Long
+    ): NoGnSummaryData {
+        val nognByDay = HashMap<Long, NoGnStatus>(nognLogs.size)
+        var yeayCount = 0
+        var resistedCount = 0
+        var gndCount = 0
+
+        for (i in nognLogs.indices) {
+            val entry = nognLogs[i]
+            val parsed = NoGnStatus.fromWire(entry.status) ?: continue
+            nognByDay[entry.epochDay] = parsed
+        }
+        for (status in nognByDay.values) {
+            when (status) {
+                NoGnStatus.YEAY -> yeayCount++
+                NoGnStatus.RESISTED -> resistedCount++
+                NoGnStatus.GND -> gndCount++
+            }
+        }
+
+        val todayDow = DateEpochUtils.dayOfWeekSundayZero(todayEpochDay)
+        val currentWeekSunday = todayEpochDay - todayDow.toLong()
+        val gridStartEpochDay = currentWeekSunday - (NOGN_GRID_WEEKS - 1L) * 7L
+        val totalCells = NOGN_GRID_WEEKS * 7
+        val gridDays = ArrayList<NoGnStatus?>(totalCells).apply {
+            for (i in 0 until totalCells) {
+                val epoch = gridStartEpochDay + i
+                add(if (epoch <= todayEpochDay) nognByDay[epoch] else null)
+            }
+        }
+
+        return NoGnSummaryData(
+            todayStatus = nognByDay[todayEpochDay],
+            currentStreak = computeNoGnStreak(nognByDay, todayEpochDay),
+            longestStreak = computeLongestNoGnStreak(nognByDay),
+            gridStartEpochDay = gridStartEpochDay,
+            totalWeeks = NOGN_GRID_WEEKS,
+            todayEpochDay = todayEpochDay,
+            days = gridDays,
+            yeayCount = yeayCount,
+            resistedCount = resistedCount,
+            gndCount = gndCount
         )
     }
 
@@ -194,6 +248,50 @@ object AnalyticsCalculator {
             ratio < 1.0 -> 3
             else -> 4
         }
+    }
+
+    private fun computeNoGnStreak(
+        nognByDay: Map<Long, NoGnStatus>,
+        todayEpochDay: Long
+    ): Int {
+        if (nognByDay[todayEpochDay] == NoGnStatus.GND) return 0
+        var cursor = when (nognByDay[todayEpochDay]) {
+            NoGnStatus.YEAY, NoGnStatus.RESISTED -> todayEpochDay
+            else -> todayEpochDay - 1L
+        }
+        var streak = 0
+        while (true) {
+            when (nognByDay[cursor]) {
+                NoGnStatus.YEAY, NoGnStatus.RESISTED -> {
+                    streak++
+                    cursor--
+                }
+                else -> break
+            }
+        }
+        return streak
+    }
+
+    private fun computeLongestNoGnStreak(
+        nognByDay: Map<Long, NoGnStatus>
+    ): Int {
+        if (nognByDay.isEmpty()) return 0
+        val sortedEpochs = nognByDay.keys.sorted()
+        var best = 0
+        var run = 0
+        var prevEpoch: Long? = null
+        for (epoch in sortedEpochs) {
+            val status = nognByDay[epoch]
+            if (status == NoGnStatus.YEAY || status == NoGnStatus.RESISTED) {
+                run = if (prevEpoch != null && epoch == prevEpoch + 1L) run + 1 else 1
+                if (run > best) best = run
+                prevEpoch = epoch
+            } else {
+                run = 0
+                prevEpoch = null
+            }
+        }
+        return best
     }
 
     private fun computeCurrentStreak(
@@ -221,8 +319,8 @@ object AnalyticsCalculator {
     ): Int {
         var best = 0
         var run = 0
-        for (box in dayBoxes) {
-            if (box.goalMet) {
+        for (i in dayBoxes.indices) {
+            if (dayBoxes[i].goalMet) {
                 run++
                 if (run > best) best = run
             } else {

@@ -2,7 +2,10 @@ package com.example.data.firestore
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.AppUpdateInfo
 import com.example.data.model.LockInChallenge
+import com.example.data.model.NoGnLog
+import com.example.data.model.NoGnStatus
 import com.example.data.model.StudyLog
 import com.example.data.model.StudySubject
 import com.google.firebase.Firebase
@@ -143,6 +146,36 @@ class StudyRepository(
         id = id,
         userId = getString("userId").orEmpty(),
         name = getString("name").orEmpty(),
+        createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+        updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    )
+
+    fun observeNoGnLogs(userId: String): Flow<List<NoGnLog>> = flow {
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "users/$uid/nognLogs"
+        emitAll(
+            db.collection("users").document(uid).collection("nognLogs")
+                .snapshots()
+                .map { snapshot ->
+                    val docs = snapshot.documents
+                    ArrayList<NoGnLog>(docs.size).apply {
+                        for (i in docs.indices) {
+                            add(docs[i].toNoGnLog())
+                        }
+                    }
+                }
+                .catch { error ->
+                    handleFlowError(error, OperationType.LIST, path, uid)
+                }
+        )
+    }
+
+    private fun DocumentSnapshot.toNoGnLog() = NoGnLog(
+        id = id,
+        userId = getString("userId").orEmpty(),
+        epochDay = getLong("epochDay") ?: 0L,
+        status = getString("status") ?: NoGnStatus.YEAY.wireValue,
         createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
         updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
     )
@@ -427,22 +460,78 @@ class StudyRepository(
         }
     }
 
-    suspend fun deleteStudyLog(userId: String, logId: String): Result<Unit> {
-        val path = "users/$userId/studyLogs/$logId"
+    suspend fun saveNoGnStatus(
+        userId: String,
+        epochDay: Long,
+        status: NoGnStatus
+    ): Result<Unit> {
+        val docId = epochDay.toString()
+        val path = "users/$userId/nognLogs/$docId"
         return try {
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user changed; refusing cross-user write." }
-            require(logId.isNotBlank()) { "Log ID cannot be blank." }
-            db.collection("users").document(uid)
-                .collection("studyLogs").document(logId)
-                .delete()
-                .await()
+            require(epochDay in 0L..100000L) { "Invalid day." }
+
+            val docRef = db.collection("users").document(uid)
+                .collection("nognLogs").document(docId)
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "status" to status.wireValue,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "epochDay" to epochDay,
+                        "status" to status.wireValue,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLatestUpdate(): AppUpdateInfo? {
+        return try {
+            requireUserId()
+            val ref = db.collection("appUpdates").document("latest")
+            val snap = try {
+                ref.get(com.google.firebase.firestore.Source.SERVER).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ref.get(com.google.firebase.firestore.Source.CACHE).await()
+            }
+            if (!snap.exists()) return null
+            val versionCode = (snap.getLong("versionCode") ?: 0L).toInt()
+            val versionName = snap.getString("versionName").orEmpty().trim()
+            val downloadUrl = snap.getString("downloadUrl").orEmpty().trim()
+            if (versionCode <= 0 || downloadUrl.isEmpty() || !downloadUrl.startsWith("https://")) {
+                return null
+            }
+            AppUpdateInfo(
+                versionCode = versionCode,
+                versionName = versionName.ifEmpty { versionCode.toString() },
+                downloadUrl = downloadUrl,
+                notes = snap.getString("notes").orEmpty().trim().take(240),
+                forceUpdate = snap.getBoolean("forceUpdate") ?: true
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Update metadata may not exist yet or device is offline without cache
+            null
         }
     }
 }

@@ -4,6 +4,10 @@ import java.util.Calendar
 
 object DateEpochUtils {
     private val SHORT_DAYS = arrayOf("THU", "FRI", "SAT", "SUN", "MON", "TUE", "WED")
+    private val SHORT_MONTHS = arrayOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
 
     fun todayEpochDay(): Long {
         val local = Calendar.getInstance()
@@ -57,6 +61,23 @@ object DateEpochUtils {
     fun formatShortDayOfWeek(epochDay: Long): String {
         val mod = ((epochDay % 7L) + 7L) % 7L
         return SHORT_DAYS[mod.toInt()]
+    }
+
+    /** Returns 0 = Sunday .. 6 = Saturday (1970-01-01 was Thursday = 4). */
+    fun dayOfWeekSundayZero(epochDay: Long): Int {
+        val mod = (((epochDay + 4L) % 7L) + 7L) % 7L
+        return mod.toInt()
+    }
+
+    /** Returns 1..12 month number. */
+    fun monthOfYear(epochDay: Long): Int {
+        val packed = civilFromDays(epochDay)
+        return ((packed shr 8) and 0xFFL).toInt()
+    }
+
+    fun formatShortMonth(epochDay: Long): String {
+        val idx = (monthOfYear(epochDay) - 1).coerceIn(0, 11)
+        return SHORT_MONTHS[idx]
     }
 
     private fun civilFromDays(epochDay: Long): Long {

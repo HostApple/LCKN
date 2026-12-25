@@ -94,7 +94,7 @@
     },
     "StudyLog": {
       "title": "StudyLogEntry",
-      "description": "Logged study hours entry associated with a challenge, subject, and calendar epoch day.",
+      "description": "Append-only logged study hours entry associated with a challenge, subject, and calendar epoch day.",
       "type": "object",
       "properties": {
         "userId": {
@@ -142,6 +142,75 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "NoGnLog": {
+      "title": "NoGnDailyLog",
+      "description": "Daily NoGn self-control status ('yeay', 'resisted', or 'gnd') keyed by epoch day.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "epochDay": {
+          "type": "integer",
+          "description": "Calendar epoch day for this check-in (0 to 100000)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["yeay", "resisted", "gnd"],
+          "description": "Daily status: yeay (safe green), resisted (yellow), or gnd (red, breaks streak)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "epochDay",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppUpdate": {
+      "title": "AppUpdateMetadata",
+      "description": "Read-only release metadata read once on app startup to prompt users when a newer APK is published.",
+      "type": "object",
+      "properties": {
+        "versionCode": {
+          "type": "integer",
+          "description": "Latest published Android versionCode."
+        },
+        "versionName": {
+          "type": "string",
+          "description": "Human-readable version label (e.g. 1.2)."
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "HTTPS URL pointing to the latest APK or GitHub Release."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Short summary of changes in the release."
+        },
+        "forceUpdate": {
+          "type": "boolean",
+          "description": "If true, hides the dismiss button on the update popup."
+        }
+      },
+      "required": [
+        "versionCode",
+        "versionName",
+        "downloadUrl"
+      ]
     }
   },
   "firestore": {
@@ -155,7 +224,15 @@
     },
     "/users/{userId}/studyLogs/{logId}": {
       "schema": { "$ref": "#/entities/StudyLog" },
-      "description": "User-scoped study hour log entries."
+      "description": "User-scoped append-only study hour log entries."
+    },
+    "/users/{userId}/nognLogs/{epochDayId}": {
+      "schema": { "$ref": "#/entities/NoGnLog" },
+      "description": "User-scoped daily NoGn check-ins."
+    },
+    "/appUpdates/{docId}": {
+      "schema": { "$ref": "#/entities/AppUpdate" },
+      "description": "Read-only latest release metadata (docId = 'latest')."
     }
   }
 }

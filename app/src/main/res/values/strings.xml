@@ -4,6 +4,7 @@
     <string name="auth_title">lckn</string>
     <string name="auth_sign_in_cta">Continue with Google</string>
     <string name="tab_log">Log</string>
+    <string name="tab_nogn">NoGn</string>
     <string name="tab_graph">Stats</string>
     <string name="tab_config">Setup</string>
     <string name="submit_cta">Log</string>
@@ -13,4 +14,22 @@
     <string name="notification_channel_description">Daily reminder to log your study hours.</string>
     <string name="notification_title">lckn</string>
     <string name="notification_body">Log your study hours today to keep your streak.</string>
+    <string name="nogn_title">NoGn</string>
+    <string name="nogn_yeay">yeay</string>
+    <string name="nogn_resisted">resisted</string>
+    <string name="nogn_gnd">gnd</string>
+    <string name="nogn_scroll_hint">Scroll for graph</string>
+    <string name="nogn_activity_title">Activity</string>
+    <string name="nogn_best_label">Best</string>
+    <string name="nogn_streak_label">Streak</string>
+    <string name="nogn_logged_label">Days</string>
+    <string name="nogn_prompt">Log today</string>
+    <string name="nogn_no_entry">No entry</string>
+    <string name="nogn_future">Upcoming</string>
+    <string name="update_dialog_title">Update Available</string>
+    <string name="update_required_title">Update Required</string>
+    <string name="update_required_body">This version is outdated. Update to continue using lckn.</string>
+    <string name="update_later_cta">Later</string>
+    <string name="update_now_cta">Update</string>
+    <string name="update_check_again_cta">Check again</string>
 </resources>

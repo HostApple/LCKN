@@ -50,6 +50,38 @@ data class StudyLog(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+enum class NoGnStatus(val wireValue: String, val label: String) {
+    YEAY("yeay", "yeay"),
+    RESISTED("resisted", "resisted"),
+    GND("gnd", "gnd");
+
+    companion object {
+        fun fromWire(raw: String?): NoGnStatus? =
+            entries.firstOrNull { it.wireValue == raw }
+    }
+}
+
+@Keep
+@Immutable
+@IgnoreExtraProperties
+data class NoGnLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val epochDay: Long = 0L,
+    val status: String = NoGnStatus.YEAY.wireValue,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Immutable
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val downloadUrl: String,
+    val notes: String = "",
+    val forceUpdate: Boolean = false
+)
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -95,6 +127,20 @@ data class WeeklySummaryData(
 )
 
 @Immutable
+data class NoGnSummaryData(
+    val todayStatus: NoGnStatus?,
+    val currentStreak: Int,
+    val longestStreak: Int,
+    val gridStartEpochDay: Long,
+    val totalWeeks: Int,
+    val todayEpochDay: Long,
+    val days: List<NoGnStatus?>,
+    val yeayCount: Int,
+    val resistedCount: Int,
+    val gndCount: Int
+)
+
+@Immutable
 data class LockInAnalytics(
     val challenge: LockInChallenge,
     val dayBoxes: List<DayBoxData>,
@@ -110,6 +156,6 @@ data class LockInAnalytics(
     val allRecentDays: List<DayBoxData>,
     val allTimeTotalHours: Double,
     val subjectTotals: List<SubjectTotal>,
-    val challengeOutcome: ChallengeOutcome,
-    val recentLogs: List<StudyLog>
+    val nognSummary: NoGnSummaryData,
+    val challengeOutcome: ChallengeOutcome
 )
